@@ -10,7 +10,6 @@ pub const GA_ROOT: u32 = 2;
 const SW_RESTORE: i32 = 9;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
-const SWP_ASYNCWINDOWPOS: u32 = 0x4000;
 const MONITOR_DEFAULTTONEAREST: u32 = 2;
 const FULLSCREEN_TOLERANCE: i32 = 2;
 
@@ -95,8 +94,8 @@ pub fn raise(hwnd: HWND) {
     }
 }
 
-/// Applies a gesture frame. The request is posted when the target lives in
-/// another thread, so a hung window cannot block the hook.
+/// Applies a gesture frame. Blocks until the target processes it, so only
+/// the writer thread may call this.
 pub fn apply(hwnd: HWND, frame: Rect) {
     unsafe {
         user32::SetWindowPos(
@@ -106,7 +105,7 @@ pub fn apply(hwnd: HWND, frame: Rect) {
             frame.top,
             frame.width(),
             frame.height(),
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            SWP_NOZORDER | SWP_NOACTIVATE,
         );
     }
 }

@@ -4,8 +4,10 @@
 //! state lives in a thread-local and every callback stays short.
 
 use std::cell::RefCell;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
-use crate::gesture::{Mode, Session};
+use crate::gesture::{Mode, Rect, Session};
 use crate::platform::windows::{
     hooks, user32, window, HWND, HHOOK, KBDLLHOOKSTRUCT, LPARAM, LRESULT, MSLLHOOKSTRUCT, WPARAM,
 };
@@ -33,7 +35,13 @@ struct Drag {
     session: Session,
     hwnd: HWND,
     up_message: u32,
+    /// Last frame handed to the writer, to skip repeated updates.
+    last_frame: Rect,
+    /// When that frame was handed over, for the update cadence.
+    last_enqueue: Instant,
 }
+
+/// A press remembered for double-click detection.
 
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -54,6 +62,49 @@ fn snapshot() -> State {
 
 fn store(state: State) {
     STATE.with(|cell| *cell.borrow_mut() = state);
+}
+
+/// The newest frame waiting to be applied. The hook overwrites it, so a slow
+/// target app only ever receives the latest position instead of a backlog.
+struct Pending {
+    frame: Mutex<Option<(HWND, Rect)>>,
+    signal: Condvar,
+}
+
+static PENDING: OnceLock<Arc<Pending>> = OnceLock::new();
+
+/// Fastest rate frames are handed to the writer: above any display refresh,
+/// below a high-polling-rate mouse.
+const MIN_FRAME_INTERVAL: Duration = Duration::from_millis(8);
+
+/// Hands frames to a writer thread: the hook never blocks on the target.
+fn pending() -> &'static Arc<Pending> {
+    PENDING.get_or_init(|| {
+        let pending = Arc::new(Pending {
+            frame: Mutex::new(None),
+            signal: Condvar::new(),
+        });
+        let worker = Arc::clone(&pending);
+        std::thread::spawn(move || loop {
+            let (hwnd, frame) = {
+                let mut slot = worker.frame.lock().unwrap();
+                while slot.is_none() {
+                    slot = worker.signal.wait(slot).unwrap();
+                }
+                slot.take().unwrap()
+            };
+            // shortcut: a hung target stalls this writer; the hook, cursor and
+            // tray stay responsive, and the newest frame lands when it recovers.
+            window::apply(hwnd, frame);
+        });
+        pending
+    })
+}
+
+fn enqueue(hwnd: HWND, frame: Rect) {
+    let pending = pending();
+    *pending.frame.lock().unwrap() = Some((hwnd, frame));
+    pending.signal.notify_one();
 }
 
 fn key_down(vk: i32) -> bool {
@@ -126,22 +177,38 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                         session: Session::begin(mode, cursor, rect),
                         hwnd,
                         up_message: message + 1,
+                        last_frame: rect,
+                        last_enqueue: Instant::now(),
                     });
                     store(state);
                     return 1;
                 }
             }
+            store(state);
         }
         WM_MOUSEMOVE => {
-            if let Some(drag) = state.drag {
+            if let Some(mut drag) = state.drag {
                 // Do not swallow moves: that would also freeze the cursor.
                 let frame = drag.session.frame(cursor);
-                window::apply(drag.hwnd, frame);
+                let now = Instant::now();
+                if frame != drag.last_frame
+                    && now.duration_since(drag.last_enqueue) >= MIN_FRAME_INTERVAL
+                {
+                    drag.last_frame = frame;
+                    drag.last_enqueue = now;
+                    state.drag = Some(drag);
+                    store(state);
+                    enqueue(drag.hwnd, frame);
+                }
             }
         }
         WM_LBUTTONUP | WM_RBUTTONUP => {
             if let Some(drag) = state.drag {
                 if drag.up_message == message {
+                    let frame = drag.session.frame(cursor);
+                    if frame != drag.last_frame {
+                        enqueue(drag.hwnd, frame);
+                    }
                     state.drag = None;
                     store(state);
                     return 1;
@@ -163,7 +230,9 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         let mut state = snapshot();
         match message {
             WM_KEYDOWN | WM_SYSKEYDOWN => state.modifier_down = true,
-            WM_KEYUP | WM_SYSKEYUP => state.modifier_down = false,
+            WM_KEYUP | WM_SYSKEYUP => {
+                state.modifier_down = false;
+            }
             _ => {}
         }
         store(state);
