@@ -168,8 +168,8 @@ pub mod user32 {
     use std::ffi::c_void;
 
     use super::{
-        HOOKPROC, HWND, HHOOK, HICON, HINSTANCE, HMENU, LPARAM, MSG, POINT, RECT, WPARAM, WNDCLASSEXW,
-        MONITORINFO, LRESULT,
+        HHOOK, HICON, HINSTANCE, HMENU, HOOKPROC, HWND, LPARAM, LRESULT, MONITORINFO, MSG, POINT,
+        RECT, WNDCLASSEXW, WPARAM,
     };
 
     #[link(name = "user32")]

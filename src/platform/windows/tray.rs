@@ -3,8 +3,8 @@
 use std::mem::size_of;
 
 use super::{
-    kernel32, shell32, user32, wide, HWND, HMENU, LPARAM, LRESULT, NOTIFYICONDATAW, POINT,
-    WNDCLASSEXW, WPARAM, WM_APP, WM_DESTROY, WM_NULL,
+    kernel32, shell32, user32, wide, HMENU, HWND, LPARAM, LRESULT, NOTIFYICONDATAW, POINT, WM_APP,
+    WM_DESTROY, WM_NULL, WNDCLASSEXW, WPARAM,
 };
 use crate::{input, preferences};
 

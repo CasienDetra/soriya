@@ -14,7 +14,12 @@ const SWP_NOACTIVATE: u32 = 0x0010;
 const MONITOR_DEFAULTTONEAREST: u32 = 2;
 const FULLSCREEN_TOLERANCE: i32 = 2;
 
-const SHELL_CLASSES: [&str; 4] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+const SHELL_CLASSES: [&str; 4] = [
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+];
 
 /// The root window under the cursor, if it is a valid gesture target.
 pub fn target_at(point: POINT) -> Option<HWND> {

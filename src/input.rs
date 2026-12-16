@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::gesture::{Mode, Rect, Session};
 use crate::platform::windows::{
-    hooks, user32, window, HWND, HHOOK, KBDLLHOOKSTRUCT, LPARAM, LRESULT, MSLLHOOKSTRUCT, WPARAM,
+    hooks, user32, window, HHOOK, HWND, KBDLLHOOKSTRUCT, LPARAM, LRESULT, MSLLHOOKSTRUCT, WPARAM,
 };
 
 const WM_MOUSEMOVE: u32 = 0x0200;
@@ -237,7 +237,8 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                         position: cursor,
                         hwnd,
                     });
-                }                if window::is_maximized(hwnd) {
+                }
+                if window::is_maximized(hwnd) {
                     window::restore(hwnd);
                 }
                 if let Some(rect) = window::rect(hwnd) {
@@ -329,20 +330,19 @@ mod tests {
     use std::time::Duration;
 
     fn click(at: Instant, position: (i32, i32), hwnd: HWND) -> Click {
-        Click {
-            at,
-            position,
-            hwnd,
-        }
+        Click { at, position, hwnd }
     }
 
-    fn is_double(
-        previous: Option<Click>,
-        now: Instant,
-        position: (i32, i32),
-        hwnd: HWND,
-    ) -> bool {
-        is_double_click(previous, now, position, hwnd, Duration::from_millis(500), 4, 4)
+    fn is_double(previous: Option<Click>, now: Instant, position: (i32, i32), hwnd: HWND) -> bool {
+        is_double_click(
+            previous,
+            now,
+            position,
+            hwnd,
+            Duration::from_millis(500),
+            4,
+            4,
+        )
     }
 
     #[test]
@@ -354,27 +354,47 @@ mod tests {
     fn nearby_press_within_time_is_a_double_click() {
         let t = Instant::now();
         let first = click(t, (100, 100), 7);
-        assert!(is_double(Some(first), t + Duration::from_millis(200), (102, 103), 7));
+        assert!(is_double(
+            Some(first),
+            t + Duration::from_millis(200),
+            (102, 103),
+            7
+        ));
     }
 
     #[test]
     fn late_press_is_not_a_double_click() {
         let t = Instant::now();
         let first = click(t, (100, 100), 7);
-        assert!(!is_double(Some(first), t + Duration::from_millis(600), (100, 100), 7));
+        assert!(!is_double(
+            Some(first),
+            t + Duration::from_millis(600),
+            (100, 100),
+            7
+        ));
     }
 
     #[test]
     fn distant_press_is_not_a_double_click() {
         let t = Instant::now();
         let first = click(t, (100, 100), 7);
-        assert!(!is_double(Some(first), t + Duration::from_millis(100), (120, 100), 7));
+        assert!(!is_double(
+            Some(first),
+            t + Duration::from_millis(100),
+            (120, 100),
+            7
+        ));
     }
 
     #[test]
     fn press_on_another_window_is_not_a_double_click() {
         let t = Instant::now();
         let first = click(t, (100, 100), 7);
-        assert!(!is_double(Some(first), t + Duration::from_millis(100), (100, 100), 8));
+        assert!(!is_double(
+            Some(first),
+            t + Duration::from_millis(100),
+            (100, 100),
+            8
+        ));
     }
 }

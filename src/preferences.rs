@@ -16,8 +16,13 @@ pub fn autostart_enabled() -> bool {
     unsafe {
         let sub_key = wide(RUN_KEY);
         let mut key: HKEY = 0;
-        if advapi32::RegOpenKeyExW(HKEY_CURRENT_USER, sub_key.as_ptr(), 0, KEY_QUERY_VALUE, &mut key)
-            != 0
+        if advapi32::RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            sub_key.as_ptr(),
+            0,
+            KEY_QUERY_VALUE,
+            &mut key,
+        ) != 0
         {
             return false;
         }
@@ -40,7 +45,13 @@ pub fn set_autostart(enabled: bool) {
     unsafe {
         let sub_key = wide(RUN_KEY);
         let mut key: HKEY = 0;
-        if advapi32::RegOpenKeyExW(HKEY_CURRENT_USER, sub_key.as_ptr(), 0, KEY_SET_VALUE, &mut key) != 0
+        if advapi32::RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            sub_key.as_ptr(),
+            0,
+            KEY_SET_VALUE,
+            &mut key,
+        ) != 0
         {
             return;
         }
