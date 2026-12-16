@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        run: >-
+          Compress-Archive -Path target/release/soriya.exe
+          -DestinationPath soriya-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${{ github.ref_name }}"
+          "soriya-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip"
+          target/release/soriya.exe
+          --title "${{ github.ref_name }}"
+          --generate-notes
