@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in Soriya does not work as expected
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Environment details matter a lot for input-hook bugs, so please fill in what you can.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What went wrong, and on which window?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hold Alt and drag a browser window
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Soriya version or commit
+      placeholder: v0.1.0, or a commit hash
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows version
+      options:
+        - Windows 11
+        - Windows 10
+        - Other (say which below)
+    validations:
+      required: true
+  - type: dropdown
+    id: gesture
+    attributes:
+      label: Which part
+      multiple: true
+      options:
+        - Alt + left-drag (move)
+        - Alt + right-drag (resize)
+        - Alt + double-click (maximize / restore)
+        - Tray menu
+        - Startup or something else
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Multi-monitor, display scaling, elevated windows, antivirus, other input tools...
