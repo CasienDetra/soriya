@@ -15,8 +15,27 @@ but has its own name, project layout, and implementation.
 - `src/platform/windows/window.rs` - window lookup and positioning
 - `src/platform/windows/tray.rs` - notification-area menu
 
-The scaffold has no third-party dependencies. The Windows features are not
-implemented yet.
+No third-party dependencies: the standard library plus hand-written Win32
+bindings.
+
+## Use
+
+Run `soriya.exe`. It lives in the notification area.
+
+- Alt + left-drag moves the window under the cursor.
+- Alt + right-drag resizes it from the nearest corner.
+- Dragging a maximized window restores it first.
+- The tray menu can disable the gestures, toggle starting with Windows, or
+  exit.
+
+## Caveats
+
+Two caveats: 125 Hz is below the refresh rate of some high-refresh monitors,
+so dragging may look less smooth there; and synchronous `SetWindowPos` can
+block the single writer on a hung target, delaying updates to any later drag
+until it recovers. The latter is documented and may be an acceptable
+trade-off. I couldn't run tests or Clippy because command execution was
+denied, so this is a source review only.
 
 ## Build
 
