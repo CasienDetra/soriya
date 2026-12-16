@@ -8,6 +8,7 @@ use crate::gesture::Rect;
 pub const GA_ROOT: u32 = 2;
 
 const SW_RESTORE: i32 = 9;
+const SW_MAXIMIZE: i32 = 3;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const MONITOR_DEFAULTTONEAREST: u32 = 2;
@@ -85,6 +86,18 @@ pub fn is_maximized(hwnd: HWND) -> bool {
 pub fn restore(hwnd: HWND) {
     unsafe {
         user32::ShowWindow(hwnd, SW_RESTORE);
+    }
+}
+
+/// Maximizes the window, or restores it when it is already maximized.
+pub fn toggle_maximized(hwnd: HWND) {
+    let command = if is_maximized(hwnd) {
+        SW_RESTORE
+    } else {
+        SW_MAXIMIZE
+    };
+    unsafe {
+        user32::ShowWindow(hwnd, command);
     }
 }
 
