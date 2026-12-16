@@ -1,6 +1,6 @@
 //! Start-with-Windows setting, stored in the user's Run key.
 
-use crate::platform::windows::{advapi32, kernel32, wide, HKEY};
+use crate::platform::windows::{advapi32, exe_path, wide, HKEY};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE_NAME: &str = "Soriya";
@@ -42,6 +42,10 @@ pub fn autostart_enabled() -> bool {
 }
 
 pub fn set_autostart(enabled: bool) {
+    let command = if enabled { exe_command() } else { None };
+    if enabled && command.is_none() {
+        return;
+    }
     unsafe {
         let sub_key = wide(RUN_KEY);
         let mut key: HKEY = 0;
@@ -56,29 +60,26 @@ pub fn set_autostart(enabled: bool) {
             return;
         }
         let name = wide(VALUE_NAME);
-        if enabled {
-            let command = exe_command();
-            advapi32::RegSetValueExW(
-                key,
-                name.as_ptr(),
-                0,
-                REG_SZ,
-                command.as_ptr() as *const u8,
-                (command.len() * 2) as u32,
-            );
-        } else {
-            advapi32::RegDeleteValueW(key, name.as_ptr());
+        match command {
+            Some(command) => {
+                advapi32::RegSetValueExW(
+                    key,
+                    name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    command.as_ptr() as *const u8,
+                    (command.len() * 2) as u32,
+                );
+            }
+            None => {
+                advapi32::RegDeleteValueW(key, name.as_ptr());
+            }
         }
         advapi32::RegCloseKey(key);
     }
 }
 
 /// The quoted path of the running executable, as UTF-16 with a null terminator.
-fn exe_command() -> Vec<u16> {
-    // shortcut: assumes the exe path fits in 1024 UTF-16 units; widen if long-path installs matter.
-    let mut buffer = [0u16; 1024];
-    let len = unsafe { kernel32::GetModuleFileNameW(0, buffer.as_mut_ptr(), buffer.len() as u32) }
-        as usize;
-    let path = String::from_utf16_lossy(&buffer[..len]);
-    wide(&format!("\"{path}\""))
+fn exe_command() -> Option<Vec<u16>> {
+    exe_path().map(|path| wide(&format!("\"{}\"", path.display())))
 }

@@ -6,20 +6,25 @@ use super::{
     kernel32, shell32, user32, wide, HMENU, HWND, LPARAM, LRESULT, NOTIFYICONDATAW, POINT, WM_APP,
     WM_DESTROY, WM_NULL, WNDCLASSEXW, WPARAM,
 };
-use crate::{input, preferences};
+use crate::{input, preferences, update};
 
 /// Message the icon sends to our hidden window.
 pub const WM_TRAY: u32 = WM_APP + 1;
+/// Posted when a newer release has been downloaded.
+pub const WM_UPDATE: u32 = WM_APP + 2;
 
 const CLASS_NAME: &str = "SoriyaTrayWindow";
 const WINDOW_TITLE: &str = "Soriya";
 const TRAY_ID: u32 = 1;
 
 const NIM_ADD: u32 = 0;
+const NIM_MODIFY: u32 = 1;
 const NIM_DELETE: u32 = 2;
 const NIF_MESSAGE: u32 = 0x01;
 const NIF_ICON: u32 = 0x02;
 const NIF_TIP: u32 = 0x04;
+const NIF_INFO: u32 = 0x10;
+const NIIF_INFO: u32 = 0x01;
 
 const MF_STRING: u32 = 0x0000;
 const MF_CHECKED: u32 = 0x0008;
@@ -35,7 +40,8 @@ const IDI_APPLICATION: usize = 32512;
 
 const MENU_TOGGLE: usize = 1;
 const MENU_AUTOSTART: usize = 2;
-const MENU_EXIT: usize = 3;
+const MENU_UPDATE: usize = 3;
+const MENU_EXIT: usize = 4;
 
 /// Creates the hidden window and adds the tray icon. Returns the window.
 pub fn create() -> Option<HWND> {
@@ -84,9 +90,7 @@ pub fn create() -> Option<HWND> {
         data.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         data.u_callback_message = WM_TRAY;
         data.h_icon = user32::LoadIconW(0, IDI_APPLICATION as *const u16);
-        for (slot, ch) in data.sz_tip.iter_mut().zip(wide(WINDOW_TITLE)) {
-            *slot = ch;
-        }
+        set_text(&mut data.sz_tip, WINDOW_TITLE);
         if shell32::Shell_NotifyIconW(NIM_ADD, &data) == 0 {
             user32::DestroyWindow(hwnd);
             return None;
@@ -119,6 +123,15 @@ pub fn show_menu(hwnd: HWND) {
             preferences::autostart_enabled(),
         );
         user32::AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        match update::ready() {
+            Some(ready) => append(
+                menu,
+                MENU_UPDATE,
+                &format!("Update to {} and exit", ready.version),
+                false,
+            ),
+            None => append(menu, MENU_UPDATE, "Check for updates", false),
+        }
         append(menu, MENU_EXIT, "Exit", false);
 
         // Required by the shell so the menu closes when clicked away.
@@ -138,6 +151,10 @@ pub fn show_menu(hwnd: HWND) {
         match command as usize {
             MENU_TOGGLE => input::set_enabled(!input::is_enabled()),
             MENU_AUTOSTART => preferences::set_autostart(!preferences::autostart_enabled()),
+            MENU_UPDATE => match update::ready() {
+                Some(_) => user32::PostQuitMessage(0),
+                None => update::check_in_background(hwnd),
+            },
             MENU_EXIT => user32::PostQuitMessage(0),
             _ => {}
         }
@@ -152,6 +169,30 @@ fn append(menu: HMENU, id: usize, text: &str, checked: bool) {
     }
 }
 
+/// Copies `text` into a fixed UTF-16 buffer, always null-terminated.
+fn set_text(dest: &mut [u16], text: &str) {
+    let limit = dest.len() - 1;
+    dest.fill(0);
+    for (slot, ch) in dest.iter_mut().take(limit).zip(text.encode_utf16()) {
+        *slot = ch;
+    }
+}
+
+/// Shows a balloon tip from the tray icon.
+pub fn notify(hwnd: HWND, title: &str, text: &str) {
+    unsafe {
+        let mut data: NOTIFYICONDATAW = std::mem::zeroed();
+        data.cb_size = size_of::<NOTIFYICONDATAW>() as u32;
+        data.hwnd = hwnd;
+        data.uid = TRAY_ID;
+        data.u_flags = NIF_INFO;
+        data.dw_info_flags = NIIF_INFO;
+        set_text(&mut data.sz_info_title, title);
+        set_text(&mut data.sz_info, text);
+        shell32::Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+}
+
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     message: u32,
@@ -163,6 +204,19 @@ unsafe extern "system" fn wnd_proc(
             let event = lparam as u32;
             if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
                 show_menu(hwnd);
+            }
+            0
+        }
+        WM_UPDATE => {
+            if let Some(ready) = update::ready() {
+                notify(
+                    hwnd,
+                    "Soriya update",
+                    &format!(
+                        "{} is ready. It will be applied when you exit.",
+                        ready.version
+                    ),
+                );
             }
             0
         }

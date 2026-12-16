@@ -2,10 +2,12 @@
 
 use crate::input;
 use crate::platform::windows::{kernel32, tray, user32, wide, MSG};
+use crate::update;
 
 const ERROR_ALREADY_EXISTS: u32 = 183;
 
 pub fn run() {
+    update::cleanup();
     unsafe {
         let Some(mutex) = single_instance() else {
             return;
@@ -19,6 +21,7 @@ pub fn run() {
             kernel32::CloseHandle(mutex);
             return;
         }
+        update::check_in_background(hwnd);
 
         let mut message: MSG = std::mem::zeroed();
         while user32::GetMessageW(&mut message, 0, 0, 0) > 0 {
@@ -27,6 +30,7 @@ pub fn run() {
         }
 
         input::uninstall();
+        update::apply_on_exit();
         tray::remove(hwnd);
         kernel32::CloseHandle(mutex);
     }

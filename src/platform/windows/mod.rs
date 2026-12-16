@@ -3,6 +3,7 @@
 //! Only what Soriya uses, declared directly: no crates, no generated bindings.
 
 pub mod hooks;
+pub mod http;
 pub mod tray;
 pub mod window;
 
@@ -149,6 +150,20 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Full path of the running executable.
+pub fn exe_path() -> Option<std::path::PathBuf> {
+    // shortcut: assumes the exe path fits in 1024 UTF-16 units; widen for long-path installs.
+    let mut buffer = [0u16; 1024];
+    let len = unsafe { kernel32::GetModuleFileNameW(0, buffer.as_mut_ptr(), buffer.len() as u32) }
+        as usize;
+    if len == 0 || len >= buffer.len() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(
+        &buffer[..len],
+    )))
+}
+
 pub mod kernel32 {
     use std::ffi::c_void;
 
@@ -160,6 +175,8 @@ pub mod kernel32 {
         pub fn CreateMutexW(attributes: *const c_void, owner: i32, name: *const u16) -> isize;
         pub fn GetLastError() -> u32;
         pub fn GetModuleFileNameW(module: HINSTANCE, buffer: *mut u16, size: u32) -> u32;
+        pub fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
+        pub fn DeleteFileW(name: *const u16) -> i32;
         pub fn CloseHandle(handle: isize) -> i32;
     }
 }

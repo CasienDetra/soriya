@@ -5,6 +5,7 @@ mod gesture;
 mod input;
 mod platform;
 mod preferences;
+mod update;
 
 fn main() {
     app::run();
