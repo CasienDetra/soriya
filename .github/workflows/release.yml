@@ -25,5 +25,5 @@ jobs:
           gh release create "${{ github.ref_name }}"
           "soriya-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip"
           target/release/soriya.exe
-          --title "${{ github.ref_name }}"
+          --title "Soriya ${{ github.ref_name }}"
           --generate-notes
