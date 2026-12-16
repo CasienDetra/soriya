@@ -3,6 +3,7 @@
 //! Only what Soriya uses, declared directly: no crates, no generated bindings.
 
 pub mod hooks;
+pub mod tray;
 pub mod window;
 
 use crate::gesture::Rect;
