@@ -95,13 +95,22 @@ pub fn check_in_background(hwnd: HWND) {
     });
 }
 
+/// A usable download has a DOS header and a PE header where it points.
 fn looks_like_exe(path: &PathBuf) -> bool {
-    use std::io::Read;
+    use std::io::{Read, Seek, SeekFrom};
     let Ok(mut file) = std::fs::File::open(path) else {
         return false;
     };
-    let mut magic = [0u8; 2];
-    file.read_exact(&mut magic).is_ok() && &magic == b"MZ"
+    let mut dos = [0u8; 0x40];
+    if file.read_exact(&mut dos).is_err() || &dos[..2] != b"MZ" {
+        return false;
+    }
+    let pe_offset = u32::from_le_bytes([dos[0x3c], dos[0x3d], dos[0x3e], dos[0x3f]]) as u64;
+    if file.seek(SeekFrom::Start(pe_offset)).is_err() {
+        return false;
+    }
+    let mut signature = [0u8; 4];
+    file.read_exact(&mut signature).is_ok() && &signature == b"PE\0\0"
 }
 
 /// Swaps the downloaded exe in place. Called once, on the way out.
@@ -143,6 +152,23 @@ pub fn cleanup() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exe_needs_a_pe_header() {
+        let path = std::env::temp_dir().join(format!("soriya-magic-{}.exe", std::process::id()));
+        let mut dos = [0u8; 0x40];
+        dos[..2].copy_from_slice(b"MZ");
+        dos[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        let mut good = dos.to_vec();
+        good.extend_from_slice(b"PE\0\0");
+        std::fs::write(&path, &good).unwrap();
+        assert!(looks_like_exe(&path));
+        std::fs::write(&path, &dos).unwrap();
+        assert!(!looks_like_exe(&path));
+        std::fs::write(&path, b"MZ").unwrap();
+        assert!(!looks_like_exe(&path));
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn newer_versions_are_detected() {

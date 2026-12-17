@@ -137,7 +137,12 @@ fn get(url: &str, mut sink: impl FnMut(&[u8]) -> bool) -> bool {
                 let mut buffer = vec![0u8; 16 * 1024];
                 loop {
                     let mut available = 0u32;
-                    if WinHttpQueryDataAvailable(request, &mut available) == 0 || available == 0 {
+                    if WinHttpQueryDataAvailable(request, &mut available) == 0 {
+                        ok = false;
+                        break;
+                    }
+                    // Zero bytes available means the body ended cleanly.
+                    if available == 0 {
                         break;
                     }
                     let mut read = 0u32;
