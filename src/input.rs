@@ -31,9 +31,6 @@ const VK_MENU: i32 = 0x12;
 const VK_LMENU: u32 = 0xA4;
 const VK_RMENU: u32 = 0xA5;
 
-const SM_CXDOUBLECLK: i32 = 36;
-const SM_CYDOUBLECLK: i32 = 37;
-
 /// A drag in progress, plus the button that started it.
 #[derive(Clone, Copy)]
 struct Drag {
@@ -56,44 +53,12 @@ fn lost_release(up_message: u32, down: impl Fn(i32) -> bool) -> bool {
     !down(button)
 }
 
-/// A press remembered for double-click detection.
-#[derive(Clone, Copy)]
-struct Click {
-    at: Instant,
-    position: (i32, i32),
-    hwnd: HWND,
-}
-
-/// Whether two presses on the same window are close enough in time and space
-/// to count as a double click.
-fn is_double_click(
-    previous: Option<Click>,
-    now: Instant,
-    position: (i32, i32),
-    hwnd: HWND,
-    timeout: Duration,
-    max_dx: i32,
-    max_dy: i32,
-) -> bool {
-    let Some(previous) = previous else {
-        return false;
-    };
-    previous.hwnd == hwnd
-        && now.duration_since(previous.at) <= timeout
-        && (position.0 - previous.position.0).abs() <= max_dx
-        && (position.1 - previous.position.1).abs() <= max_dy
-}
-
 #[derive(Clone, Copy, Default)]
 struct State {
     enabled: bool,
     /// Alt is physically down.
     modifier_down: bool,
     drag: Option<Drag>,
-    last_click: Option<Click>,
-    /// The left button-up that belongs to a fill double-click still has to be
-    /// swallowed.
-    swallow_up: bool,
 }
 
 thread_local! {
@@ -156,14 +121,6 @@ fn key_down(vk: i32) -> bool {
     (unsafe { user32::GetAsyncKeyState(vk) } as u16 & 0x8000) != 0
 }
 
-fn double_click_time() -> u32 {
-    unsafe { user32::GetDoubleClickTime() }
-}
-
-fn system_metric(index: i32) -> i32 {
-    unsafe { user32::GetSystemMetrics(index) }
-}
-
 pub fn is_enabled() -> bool {
     snapshot().enabled
 }
@@ -220,36 +177,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             } else {
                 Mode::Resize
             };
-            let now = Instant::now();
-            let previous = state.last_click;
-            // Any press invalidates the old candidate unless it is the second
-            // half of a double click.
-            state.last_click = None;
             if let Some(hwnd) = window::target_at(info.pt) {
-                let double = mode == Mode::Move
-                    && is_double_click(
-                        previous,
-                        now,
-                        cursor,
-                        hwnd,
-                        Duration::from_millis(double_click_time() as u64),
-                        system_metric(SM_CXDOUBLECLK),
-                        system_metric(SM_CYDOUBLECLK),
-                    );
-                if double {
-                    state.swallow_up = true;
-                    store(state);
-                    window::raise(hwnd);
-                    window::toggle_maximized(hwnd);
-                    return 1;
-                }
-                if mode == Mode::Move {
-                    state.last_click = Some(Click {
-                        at: now,
-                        position: cursor,
-                        hwnd,
-                    });
-                }
                 if window::is_maximized(hwnd) {
                     window::restore(hwnd);
                 }
@@ -276,14 +204,6 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                     store(state);
                 }
             }
-            if let Some(click) = state.last_click {
-                if (cursor.0 - click.position.0).abs() > system_metric(SM_CXDOUBLECLK)
-                    || (cursor.1 - click.position.1).abs() > system_metric(SM_CYDOUBLECLK)
-                {
-                    state.last_click = None;
-                    store(state);
-                }
-            }
             if let Some(mut drag) = state.drag {
                 // Do not swallow moves: that would also freeze the cursor.
                 let frame = drag.session.frame(cursor);
@@ -300,11 +220,6 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             }
         }
         WM_LBUTTONUP | WM_RBUTTONUP => {
-            if state.swallow_up && message == WM_LBUTTONUP {
-                state.swallow_up = false;
-                store(state);
-                return 1;
-            }
             if let Some(drag) = state.drag {
                 if drag.up_message == message {
                     let frame = drag.session.frame(cursor);
@@ -334,7 +249,6 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             WM_KEYDOWN | WM_SYSKEYDOWN => state.modifier_down = true,
             WM_KEYUP | WM_SYSKEYUP => {
                 state.modifier_down = false;
-                state.last_click = None;
             }
             _ => {}
         }
@@ -346,76 +260,6 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
-    fn click(at: Instant, position: (i32, i32), hwnd: HWND) -> Click {
-        Click { at, position, hwnd }
-    }
-
-    fn is_double(previous: Option<Click>, now: Instant, position: (i32, i32), hwnd: HWND) -> bool {
-        is_double_click(
-            previous,
-            now,
-            position,
-            hwnd,
-            Duration::from_millis(500),
-            4,
-            4,
-        )
-    }
-
-    #[test]
-    fn first_press_is_not_a_double_click() {
-        assert!(!is_double(None, Instant::now(), (100, 100), 7));
-    }
-
-    #[test]
-    fn nearby_press_within_time_is_a_double_click() {
-        let t = Instant::now();
-        let first = click(t, (100, 100), 7);
-        assert!(is_double(
-            Some(first),
-            t + Duration::from_millis(200),
-            (102, 103),
-            7
-        ));
-    }
-
-    #[test]
-    fn late_press_is_not_a_double_click() {
-        let t = Instant::now();
-        let first = click(t, (100, 100), 7);
-        assert!(!is_double(
-            Some(first),
-            t + Duration::from_millis(600),
-            (100, 100),
-            7
-        ));
-    }
-
-    #[test]
-    fn distant_press_is_not_a_double_click() {
-        let t = Instant::now();
-        let first = click(t, (100, 100), 7);
-        assert!(!is_double(
-            Some(first),
-            t + Duration::from_millis(100),
-            (120, 100),
-            7
-        ));
-    }
-
-    #[test]
-    fn press_on_another_window_is_not_a_double_click() {
-        let t = Instant::now();
-        let first = click(t, (100, 100), 7);
-        assert!(!is_double(
-            Some(first),
-            t + Duration::from_millis(100),
-            (100, 100),
-            8
-        ));
-    }
 
     #[test]
     fn a_released_button_ends_the_drag() {
