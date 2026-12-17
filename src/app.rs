@@ -31,8 +31,16 @@ pub fn run() {
         }
 
         input::uninstall();
-        if !update::apply_on_exit() {
-            let text = wide("The update could not be applied.");
+        let message = match update::apply_on_exit() {
+            update::ExitOutcome::Done => None,
+            update::ExitOutcome::Failed => Some("The update could not be applied.".to_string()),
+            update::ExitOutcome::OldKept(path) => Some(format!(
+                "The update failed and Soriya could not be restored.\nThe previous version is at:\n{}\nRename it to soriya.exe to launch it again.",
+                path.display()
+            )),
+        };
+        if let Some(message) = message {
+            let text = wide(&message);
             let title = wide("Soriya update");
             user32::MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_ICONERROR);
         }

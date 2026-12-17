@@ -3,7 +3,7 @@
 //! The running exe cannot be overwritten, but it can be renamed, so the
 //! downloaded file is swapped in on exit (see [`apply_on_exit`]).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::platform::windows::{exe_path, http, kernel32, tray, user32, wide, HWND};
@@ -114,33 +114,55 @@ fn looks_like_exe(path: &PathBuf) -> bool {
 }
 
 /// Swaps the downloaded exe in place. Called once, on the way out.
-/// Returns false when the update was not applied.
-pub fn apply_on_exit() -> bool {
+pub fn apply_on_exit() -> ExitOutcome {
     let Some(ready) = ready() else {
-        return true;
+        return ExitOutcome::Done;
     };
     let Some(current) = exe_path() else {
-        return false;
+        return ExitOutcome::Failed;
     };
     let old = current.with_extension("old.exe");
-    let current = wide(&current.to_string_lossy());
-    let old = wide(&old.to_string_lossy());
-    let new = wide(&ready.path.to_string_lossy());
-    unsafe {
-        if kernel32::MoveFileExW(current.as_ptr(), old.as_ptr(), MOVEFILE_REPLACE_EXISTING) == 0 {
-            return false;
-        }
-        if kernel32::MoveFileExW(
-            new.as_ptr(),
-            current.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED,
-        ) != 0
-        {
-            return true;
-        }
-        // Put the old exe back so the app stays launchable.
-        kernel32::MoveFileExW(old.as_ptr(), current.as_ptr(), MOVEFILE_REPLACE_EXISTING);
-        false
+    swap(&current, &old, &ready.path, |from, to, flags| unsafe {
+        let from = wide(&from.to_string_lossy());
+        let to = wide(&to.to_string_lossy());
+        kernel32::MoveFileExW(from.as_ptr(), to.as_ptr(), flags) != 0
+    })
+}
+
+/// What happened to a pending update on exit.
+pub enum ExitOutcome {
+    /// No update was pending, or the new exe is in place.
+    Done,
+    /// The update failed; the previous exe is back in place.
+    Failed,
+    /// The update failed and the previous exe could not be restored.
+    /// It is preserved at this path for recovery.
+    OldKept(PathBuf),
+}
+
+/// Swaps `new` in for `current`, rolling back into `old` on failure.
+/// `move_file(from, to, flags)` renames a file and reports success.
+fn swap(
+    current: &Path,
+    old: &Path,
+    new: &Path,
+    mut move_file: impl FnMut(&Path, &Path, u32) -> bool,
+) -> ExitOutcome {
+    if !move_file(current, old, MOVEFILE_REPLACE_EXISTING) {
+        return ExitOutcome::Failed;
+    }
+    if move_file(
+        new,
+        current,
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED,
+    ) {
+        return ExitOutcome::Done;
+    }
+    // Put the old exe back so the app stays launchable.
+    if move_file(old, current, MOVEFILE_REPLACE_EXISTING) {
+        ExitOutcome::Failed
+    } else {
+        ExitOutcome::OldKept(old.to_path_buf())
     }
 }
 
@@ -158,6 +180,34 @@ pub fn cleanup() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_rollback_names_the_old_exe() {
+        let current = Path::new("soriya.exe");
+        let old = Path::new("soriya.old.exe");
+        let new = Path::new("download.exe");
+
+        assert!(matches!(
+            swap(current, old, new, |_, _, _| true),
+            ExitOutcome::Done
+        ));
+
+        // The new exe fails to move in and the rollback fails too.
+        let moves = std::cell::Cell::new(0);
+        let outcome = swap(current, old, new, |_, _, _| {
+            moves.set(moves.get() + 1);
+            moves.get() == 1
+        });
+        assert!(matches!(outcome, ExitOutcome::OldKept(path) if path == old));
+
+        // The new exe fails to move in, but the rollback succeeds.
+        let moves = std::cell::Cell::new(0);
+        let outcome = swap(current, old, new, |_, _, _| {
+            moves.set(moves.get() + 1);
+            moves.get() != 2
+        });
+        assert!(matches!(outcome, ExitOutcome::Failed));
+    }
 
     #[test]
     fn an_exe_needs_a_pe_header() {
