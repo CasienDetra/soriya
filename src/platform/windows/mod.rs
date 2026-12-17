@@ -244,6 +244,7 @@ pub mod user32 {
         pub fn SetForegroundWindow(hwnd: HWND) -> i32;
         pub fn GetAsyncKeyState(vk: i32) -> i16;
         pub fn MessageBoxW(hwnd: HWND, text: *const u16, caption: *const u16, ty: u32) -> i32;
+        pub fn SetProcessDpiAwarenessContext(value: isize) -> i32;
         pub fn GetDoubleClickTime() -> u32;
         pub fn GetSystemMetrics(index: i32) -> i32;
         pub fn GetWindowThreadProcessId(hwnd: HWND, pid: *mut u32) -> u32;
