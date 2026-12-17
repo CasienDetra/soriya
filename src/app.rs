@@ -5,6 +5,7 @@ use crate::platform::windows::{kernel32, tray, user32, wide, MSG};
 use crate::update;
 
 const ERROR_ALREADY_EXISTS: u32 = 183;
+const MB_ICONERROR: u32 = 0x10;
 
 pub fn run() {
     update::cleanup();
@@ -30,7 +31,11 @@ pub fn run() {
         }
 
         input::uninstall();
-        update::apply_on_exit();
+        if !update::apply_on_exit() {
+            let text = wide("The update could not be applied.");
+            let title = wide("Soriya update");
+            user32::MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_ICONERROR);
+        }
         tray::remove(hwnd);
         kernel32::CloseHandle(mutex);
     }

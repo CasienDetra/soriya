@@ -114,27 +114,33 @@ fn looks_like_exe(path: &PathBuf) -> bool {
 }
 
 /// Swaps the downloaded exe in place. Called once, on the way out.
-pub fn apply_on_exit() {
+/// Returns false when the update was not applied.
+pub fn apply_on_exit() -> bool {
     let Some(ready) = ready() else {
-        return;
+        return true;
     };
     let Some(current) = exe_path() else {
-        return;
+        return false;
     };
     let old = current.with_extension("old.exe");
     let current = wide(&current.to_string_lossy());
     let old = wide(&old.to_string_lossy());
     let new = wide(&ready.path.to_string_lossy());
     unsafe {
-        let renamed =
-            kernel32::MoveFileExW(current.as_ptr(), old.as_ptr(), MOVEFILE_REPLACE_EXISTING) != 0;
-        if renamed {
-            kernel32::MoveFileExW(
-                new.as_ptr(),
-                current.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED,
-            );
+        if kernel32::MoveFileExW(current.as_ptr(), old.as_ptr(), MOVEFILE_REPLACE_EXISTING) == 0 {
+            return false;
         }
+        if kernel32::MoveFileExW(
+            new.as_ptr(),
+            current.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED,
+        ) != 0
+        {
+            return true;
+        }
+        // Put the old exe back so the app stays launchable.
+        kernel32::MoveFileExW(old.as_ptr(), current.as_ptr(), MOVEFILE_REPLACE_EXISTING);
+        false
     }
 }
 
