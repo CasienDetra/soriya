@@ -22,6 +22,8 @@ const WM_KEYUP: u32 = 0x0101;
 const WM_SYSKEYDOWN: u32 = 0x0104;
 const WM_SYSKEYUP: u32 = 0x0105;
 
+const VK_LBUTTON: i32 = 0x01;
+const VK_RBUTTON: i32 = 0x02;
 const VK_SHIFT: i32 = 0x10;
 const VK_CONTROL: i32 = 0x11;
 const VK_MENU: i32 = 0x12;
@@ -42,6 +44,16 @@ struct Drag {
     last_frame: Rect,
     /// When that frame was handed over, for the update cadence.
     last_enqueue: Instant,
+}
+
+/// Whether the button that started the drag is no longer physically down.
+fn lost_release(up_message: u32, down: impl Fn(i32) -> bool) -> bool {
+    let button = if up_message == WM_LBUTTONUP {
+        VK_LBUTTON
+    } else {
+        VK_RBUTTON
+    };
+    !down(button)
 }
 
 /// A press remembered for double-click detection.
@@ -257,6 +269,13 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             store(state);
         }
         WM_MOUSEMOVE => {
+            if let Some(drag) = state.drag {
+                // A missed mouse-up would otherwise keep the drag alive.
+                if lost_release(drag.up_message, key_down) {
+                    state.drag = None;
+                    store(state);
+                }
+            }
             if let Some(click) = state.last_click {
                 if (cursor.0 - click.position.0).abs() > system_metric(SM_CXDOUBLECLK)
                     || (cursor.1 - click.position.1).abs() > system_metric(SM_CYDOUBLECLK)
@@ -396,5 +415,13 @@ mod tests {
             (100, 100),
             8
         ));
+    }
+
+    #[test]
+    fn a_released_button_ends_the_drag() {
+        assert!(lost_release(WM_LBUTTONUP, |vk| vk != VK_LBUTTON));
+        assert!(!lost_release(WM_LBUTTONUP, |vk| vk == VK_LBUTTON));
+        assert!(lost_release(WM_RBUTTONUP, |vk| vk != VK_RBUTTON));
+        assert!(!lost_release(WM_RBUTTONUP, |vk| vk == VK_RBUTTON));
     }
 }
